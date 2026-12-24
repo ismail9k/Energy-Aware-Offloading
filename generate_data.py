@@ -4,14 +4,13 @@ import random
 from pathlib import Path
 
 FOLDER = Path(__file__).parent
+DATA_ITEMS = 1000
 
 
 def generate_data(num_tasks, tiers):
     workloads = [random.randint(1, 30) for _ in range(num_tasks)]
     max_cloud_tasks = max(1, math.floor(num_tasks * 0.2 + 0.5))
 
-    # Reference assignment: the largest tasks go to the cloud, the rest to the edge.
-    # It meets both limits, so a feasible solution always exists.
     largest_first = sorted(range(num_tasks), key=lambda i: -workloads[i])
     reference = [2] * num_tasks
     for i in largest_first[:max_cloud_tasks]:
@@ -19,7 +18,7 @@ def generate_data(num_tasks, tiers):
 
     total_time = 0
     for workload, tier_number in zip(workloads, reference):
-        tier = tiers[str(tier_number)]  # JSON keys are text
+        tier = tiers[str(tier_number)]
         total_time += workload / tier["speed"] + tier["communicationDelay"]
     max_mean_time = total_time / num_tasks * 1.02
 
@@ -32,8 +31,6 @@ def generate_data(num_tasks, tiers):
     }
 
 
-if __name__ == "__main__":
-    small_data = json.loads((FOLDER / "data.json").read_text())
-    for num_tasks in [100, 1000]:
-        data = generate_data(num_tasks, small_data["tiers"])
-        (FOLDER / f"data-{num_tasks}.json").write_text(json.dumps(data, indent=2))
+small_data = json.loads((FOLDER / "data.json").read_text())
+data = generate_data(DATA_ITEMS, small_data["tiers"])
+(FOLDER / f"data-experiment.json").write_text(json.dumps(data, indent=2))

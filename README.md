@@ -23,3 +23,9 @@ To generate new test data (replaces the existing `data-*.json` files):
 ```bash
 python3 generate_data.py
 ```
+
+To run the experiments
+
+```bash
+python3 experiment.py
+```

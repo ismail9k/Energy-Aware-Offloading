@@ -45,4 +45,4 @@ result = {
     "BWO": result_bwo,
 }
 
-(FOLDER / "results.json").write_text(json.dumps(result, indent=2))
+print(json.dumps(result, indent=2))

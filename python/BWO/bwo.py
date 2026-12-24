@@ -34,7 +34,7 @@ def run_bwo(data, population_size, max_generations, procreation_rate, cannibalis
         return {"assignment": assignment, "fitness": evaluate(assignment, data)["F"]}
 
     # RandomWidows(N, bounds); Evaluate(P)
-    population = sort_by_fitness = [create_widow(random_assignment(len(data["workloads"]))) for _ in range(population_size)]
+    population = [create_widow(random_assignment(len(data["workloads"]))) for _ in range(population_size)]
 
     # SortByObjective(P)
     population = sort_by_fitness(population)
