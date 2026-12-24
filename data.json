@@ -1,0 +1,11 @@
+{
+  "workloads": [4, 10, 20],
+  "tiers": {
+    "1": { "name": "local", "energyPerUnit": 1, "communicationEnergy": 0, "speed": 1, "communicationDelay": 0 },
+    "2": { "name": "edge", "energyPerUnit": 0.5, "communicationEnergy": 3, "speed": 4, "communicationDelay": 1 },
+    "3": { "name": "cloud", "energyPerUnit": 0.2, "communicationEnergy": 6, "speed": 10, "communicationDelay": 3 }
+  },
+  "maxMeanTime": 5,
+  "maxCloudTasks": 1,
+  "penalty": 100
+}
