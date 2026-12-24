@@ -1,7 +1,7 @@
 import data from "./data.json" with { type: "json" };
-import { runGA } from "./GA/ga.js";
+import * as GA from "./GA/ga.js";
 
-const result = runGA(data, {
+const result = GA.runGA(data, {
     populationSize: 30,
     maxGenerations: 1000,
     tournamentSize: 10,
