@@ -72,4 +72,5 @@ if __name__ == "__main__":
 
     result = run_all(data, ITERATIONS)
 
+    print(json.dumps(result, indent=2))
     (FOLDER / "results.json").write_text(json.dumps(result, indent=2))

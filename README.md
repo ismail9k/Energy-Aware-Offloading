@@ -16,7 +16,7 @@ This is where the Python implementation lives, and we used this for our evaluati
 
 The Python BWO uses numpy (`pip install numpy`).
 
-To generate test data (`data-100.json`, `data-1000.json`). It uses a recorded seed, which is saved in each file, so the files come out the same every time:
+To generate test data (`data-100.json`, `data-experiment.json` with 300 tasks, `data-1000.json`). It uses a recorded seed, which is saved in each file, so the files come out the same every time:
 
 ```bash
 python3 generate_data.py
@@ -35,4 +35,10 @@ Comparison for the report: give every algorithm the same evaluation budget and t
 python3 python/auto_run.py                       # every data file found, 10 runs, 60,000 evaluations each
 python3 python/auto_run.py data-100.json --runs 30 --budget 100000
 python3 python/auto_run.py --patience 30000      # also stop a run early after 30,000 evaluations without improvement
+```
+
+To run the parameter-tuning experiments on `data-experiment.json` (saves `tuning_results.json` and `experiment_results.log`):
+
+```bash
+python3 experiment.py
 ```

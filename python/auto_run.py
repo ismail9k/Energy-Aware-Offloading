@@ -23,7 +23,7 @@ AXIOM_BASE_SEED = 1000
 # big enough that only the watcher ends a run
 AXIOM_ENDLESS_GENERATIONS = 10**9
 
-DEFAULT_DATASETS = ["data.json", "data-100.json", "data-1000.json"]
+DEFAULT_DATASETS = ["data.json", "data-100.json", "data-experiment.json", "data-1000.json"]
 
 
 class AxiomStop(Exception):
