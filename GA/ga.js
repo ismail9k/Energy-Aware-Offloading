@@ -1,4 +1,5 @@
 import { evaluate } from "../evaluator.js";
+import { randomTier } from "../utils.js";
 
 // generate one chromosome
 export function randomChromosome(numTasks) {
@@ -46,7 +47,7 @@ export function mutate(chromosome, mutationRate) {
     return chromosome.map((tier) => {
         const shouldMutate = Math.random() < mutationRate;
         if (!shouldMutate) return tier;
-        return Math.floor(Math.random() * 3) + 1; // random tier: 1, 2 or 3
+        return randomTier();
     });
 }
 

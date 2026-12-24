@@ -1,3 +1,5 @@
+import { getTier } from "./utils.js";
+
 /** 
  * Tiers:
  * 1. Local
@@ -9,12 +11,6 @@
  * s = speed, c = communicationDelay,
  * T_max = maxMeanTime, K_c = maxCloudTasks, lambda = penalty
 */
-
-
-// utils
-export function getTier(assignment, data, taskIndex) {
-    return data.tiers[assignment[taskIndex]];
-}
 
 // P08.1
 export function taskEnergy(assignment, data, taskIndex) {
