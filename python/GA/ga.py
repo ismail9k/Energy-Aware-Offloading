@@ -1,4 +1,3 @@
-import math
 import random
 
 from evaluator import evaluate
@@ -9,7 +8,7 @@ from utils import random_tier
 def random_chromosome(num_tasks):
     chromosome = []
     for _ in range(num_tasks):
-        chromosome.append(math.floor(random.random() * 3) + 1)
+        chromosome.append(random.randint(1, 3))
     return chromosome
 
 
@@ -25,16 +24,15 @@ def create_population(population_size, num_tasks):
 def tournament_selection(population, scores, tournament_size):
     selected = []
     for _ in range(tournament_size):
-        random_index = math.floor(random.random() * len(population))
+        random_index = random.randrange(len(population))
         selected.append({"chromosome": population[random_index], "score": scores[random_index]})
-    selected.sort(key=lambda candidate: candidate["score"])
-    return selected[0]["chromosome"]
+    return min(selected, key=lambda candidate: candidate["score"])["chromosome"]
 
 
 # we will use single point crossover,
 # mabe later we could introudce two points crossover
 def crossover(parent_a, parent_b, points=1):
-    crossover_point = 1 + math.floor(random.random() * (len(parent_a) - 1))
+    crossover_point = random.randrange(1, len(parent_a))
     child_a = parent_a[:crossover_point] + parent_b[crossover_point:]
     child_b = parent_b[:crossover_point] + parent_a[crossover_point:]
     return child_a, child_b
@@ -73,7 +71,6 @@ def run_ga(data, population_size, max_generations, tournament_size, mutation_rat
 
         population = new_population
 
-    # Evaluate final population and return the best chromosome
     final_scores = [evaluate(chromosome, data)["F"] for chromosome in population]
     best_index = final_scores.index(min(final_scores))
     history.append(final_scores[best_index])

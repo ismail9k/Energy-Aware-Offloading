@@ -33,7 +33,7 @@ def mean_time(assignment, data):
 
 # P08.3
 def cloud_task_count(assignment):
-    return sum(1 if tier == 3 else 0 for tier in assignment)
+    return assignment.count(3)
 
 
 # P08.4:

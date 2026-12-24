@@ -24,7 +24,7 @@ def update_velocity(velocity, position, p_best, g_best, options):
 
 
 def update_position(position, velocity):
-    new_position = [max(0.5, min(p + velocity[i], 3.5)) for i, p in enumerate(position)]
+    new_position = [max(0.5, min(p + v, 3.5)) for p, v in zip(position, velocity)]
     return new_position
 
 
@@ -40,7 +40,7 @@ def run_pso(data, swarm_size, max_iterations, inertia, cognitive_weight, social_
 
     swarm = []
     for _ in range(swarm_size):
-        position = [0.5 + r * 3 for r in random_list(num_tasks)]
+        position = [random.uniform(0.5, 3.5) for _ in range(num_tasks)]
         swarm.append({
             "position": position,
             "velocity": [0] * num_tasks,

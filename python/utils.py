@@ -3,7 +3,7 @@ import random
 
 
 def random_tier():
-    return math.floor(random.random() * 3) + 1
+    return random.randint(1, 3)
 
 
 def random_assignment(num_tasks):
@@ -23,8 +23,4 @@ def sort_by_fitness(widows):
 
 
 def shuffle(items):
-    shuffled = items.copy()
-    for i in range(len(shuffled) - 1, 0, -1):
-        j = math.floor(random.random() * (i + 1))
-        shuffled[i], shuffled[j] = shuffled[j], shuffled[i]
-    return shuffled
+    return random.sample(items, len(items))
