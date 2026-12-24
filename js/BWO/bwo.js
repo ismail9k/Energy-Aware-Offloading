@@ -32,15 +32,15 @@ export function mutate(assignment) {
 
 
 export function runBWO(data, { populationSize, maxGenerations, procreationRate, cannibalismRate, mutationRate }) {
-  const history = [population[0].fitness];
   const createWidow = (assignment) => ({ assignment, fitness: evaluate(assignment, data).F });
 
   // RandomWidows(N, bounds); Evaluate(P)
-  let randomWidows = Array.from({ length: populationSize }, () => createWidow(randomAssignment(data.workloads.length)))
+  let population = Array.from({ length: populationSize }, () => createWidow(randomAssignment(data.workloads.length)));
+  const history = [population[0].fitness];
 
   for (let generation = 0; generation < maxGenerations; generation++) {
     // SortByObjective(P) 
-    const population = sortByFitness(randomWidows);
+    population = sortByFitness(population);
     // elitism - Copy(Best(P, 2))
     const candidates = population.slice(0, 2);
 
