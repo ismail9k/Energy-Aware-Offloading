@@ -1,4 +1,4 @@
-import data from "./data.json" with { type: "json" };
+import data from "../data.json" with { type: "json" };
 import * as GA from "./GA/ga.js";
 import * as PSO from "./PSO/pso.js";
 import * as BWO from "./BWO/bwo.js";
