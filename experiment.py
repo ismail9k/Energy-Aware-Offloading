@@ -1,4 +1,4 @@
-from ctypes.wintypes import SIZE
+import itertools
 import json
 import logging
 import random
@@ -13,79 +13,104 @@ from GA.ga import run_ga
 from PSO.pso import run_pso
 from BWO.bwo import run_bwo
 
-POPULATION_SIZE = 300
-ITERATIONS = 100
-DATASET = "data-experiment.json"
-NUM_SEEDS = 10
+POPULATION_SIZE = 100
+ITERATIONS = 200
+NUM_SEEDS = 3
 
-data = json.loads((FOLDER / DATASET).read_text())
+data = json.loads((FOLDER / "data-experiment.json").read_text())
+num_tasks = len(data["workloads"])
 
-def run_experiment(callback):
-    start = time.perf_counter()
-    result = callback()
-    runtime = time.perf_counter() - start
-    return result, runtime
-
-
-def run_ga_experiment(data):
-    return run_experiment(lambda: run_ga(
-        data,
-        population_size=POPULATION_SIZE,
-        max_generations=ITERATIONS,
-        tournament_size=10,
-        mutation_rate=1 / len(data["workloads"]),
-    ))
-
-
-def run_pso_experiment(data):
-    return run_experiment(lambda: run_pso(
-        data,
-        swarm_size=POPULATION_SIZE,
-        max_iterations=ITERATIONS,
-        inertia=0.5,
-        cognitive_weight=1.5,
-        social_weight=1.5,
-        max_velocity=0.5,
-    ))
-
-
-def run_bwo_experiment(data):
-    return run_experiment(lambda: run_bwo(
-        data,
-        population_size=POPULATION_SIZE,
-        max_generations=ITERATIONS,
-        procreation_rate=0.5,
-        cannibalism_rate=0.5,
-        mutation_rate=0.4,
-    ))
-
-
-ALGORITHMS = {
-    "GA": run_ga_experiment,
-    "PSO": run_pso_experiment,
-    "BWO": run_bwo_experiment,
+settings = {
+    "GA": {
+        "mutation_rate": [0.5 / num_tasks, 1 / num_tasks, 2 / num_tasks],
+        "tournament_size": [5, 10, 20],
+    },
+    "PSO": {
+        "inertia": [0.1, 0.5, 0.9],
+        "cognitive_weight": [0.5, 1.5, 2.0],
+        "social_weight": [0.5, 1.5, 2.0],
+    },
+    "BWO": {
+        "procreation_rate": [0.1, 0.5, 0.9],
+        "cannibalism_rate": [0.1, 0.5, 0.9],
+        "mutation_rate": [0.1, 0.5, 0.9],
+    },
 }
 
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(message)s",
-    handlers=[
-        logging.StreamHandler(),
-        logging.FileHandler(FOLDER / "experiment_results.log", mode="w"),
-    ],
-)
 
-for algorithm, run_algorithm in ALGORITHMS.items():
-    for seed in range(NUM_SEEDS):
-        random.seed(seed)
-        result, runtime = run_algorithm(data)
-        row = {
-            "algorithm": algorithm,
-            "seed": seed,
-            "f": result["f"],
-            "V": result["V"],
-            "F": result["F"],
-            "feasible": result["V"] == 0,
-            "runtime": runtime,
-        }
-        logging.info(row)
+def run_algorithm(algorithm, parameters):
+    if algorithm == "GA":
+        return run_ga(
+            data,
+            population_size=POPULATION_SIZE,
+            max_generations=ITERATIONS,
+            **parameters,
+        )
+
+    if algorithm == "PSO":
+        return run_pso(
+            data,
+            swarm_size=POPULATION_SIZE,
+            max_iterations=ITERATIONS,
+            max_velocity=1,
+            **parameters,
+        )
+
+    if algorithm == "BWO":
+        return run_bwo(
+            data,
+            population_size=POPULATION_SIZE,
+            max_generations=ITERATIONS,
+            **parameters,
+        )
+
+    raise ValueError(f"Unknown algorithm: {algorithm}")
+
+
+def run_experiment(algorithm, parameters, seed):
+    random.seed(seed)
+
+    start = time.perf_counter()
+    result = run_algorithm(algorithm, parameters)
+    runtime = time.perf_counter() - start
+
+    row = {
+        "algorithm": algorithm,
+        "parameters": parameters,
+        "seed": seed,
+        "f": result["f"],
+        "V": result["V"],
+        "F": result["F"],
+        "feasible": result["V"] == 0,
+        "runtime": runtime,
+    }
+
+    logging.info(row)
+
+    row["history"] = result["history"]
+    return row
+
+
+if __name__ == "__main__":
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(message)s",
+        handlers=[
+            logging.StreamHandler(),
+            logging.FileHandler(FOLDER / "experiment_results.log", mode="w"),
+        ],
+    )
+
+    rows = []
+
+    for algorithm, config in settings.items():
+        #  Generate all combinations of parameter values
+        for values in itertools.product(*config.values()):
+            parameters = dict(zip(config.keys(), values))
+
+            for seed in range(NUM_SEEDS):
+                rows.append(run_experiment(algorithm, parameters, seed))
+
+    (FOLDER / "tuning_results.json").write_text(
+        json.dumps(rows, indent=2)
+    )
