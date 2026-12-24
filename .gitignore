@@ -1,4 +1,4 @@
 data-*.json
-restults.json
+results.json
 **/__pycache__/
 .DS_Store
