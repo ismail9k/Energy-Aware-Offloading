@@ -53,14 +53,15 @@ export function mutate(chromosome, mutationRate) {
 
 export function runGA(data, { populationSize, maxGenerations, tournamentSize, mutationRate }) {
     let population = createPopulation(populationSize, data.workloads.length);
-    const history = []; // best F of each generation
+    const history = [];
 
     for (let generation = 0; generation < maxGenerations; generation++) {
         const scores = population.map((chromosome) => evaluate(chromosome, data).F);
         const bestIndex = scores.indexOf(Math.min(...scores));
         history.push(scores[bestIndex]);
 
-        const newPopulation = [population[bestIndex]]; // elitism: the best one always survives
+        // elitism
+        const newPopulation = [population[bestIndex]];
 
         while (newPopulation.length < populationSize) {
             // selection
@@ -78,7 +79,6 @@ export function runGA(data, { populationSize, maxGenerations, tournamentSize, mu
         population = newPopulation;
     }
 
-    // Evaluate final population and return the best chromosome
     const finalScores = population.map((chromosome) => evaluate(chromosome, data).F);
     const bestIndex = finalScores.indexOf(Math.min(...finalScores));
     history.push(finalScores[bestIndex]);
