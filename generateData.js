@@ -1,7 +1,7 @@
 import { writeFileSync } from "node:fs";
 import smallData from "./data.json" with { type: "json" };
 import { createRandom } from "./GA/ga.js";
-import { meanTime } from "./GA/evaluator.js";
+import { meanTime } from "./evaluator.js";
 
 export function generateData(numTasks, seed, tiers) {
     const random = createRandom(seed);

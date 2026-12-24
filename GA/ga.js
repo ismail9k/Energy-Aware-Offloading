@@ -1,4 +1,4 @@
-import { evaluate } from "./evaluator.js";
+import { evaluate } from "../evaluator.js";
 
 // generate one chromosome
 export function randomChromosome(numTasks) {
@@ -82,6 +82,6 @@ export function runGA(data, { populationSize, maxGenerations, tournamentSize, mu
     const bestIndex = finalScores.indexOf(Math.min(...finalScores));
     history.push(finalScores[bestIndex]);
 
-    const bestChromosome = population[bestIndex];
-    return { bestChromosome, ...evaluate(bestChromosome, data), history };
+    const bestAssignment = population[bestIndex];
+    return { bestAssignment, ...evaluate(bestAssignment, data), history };
 }
