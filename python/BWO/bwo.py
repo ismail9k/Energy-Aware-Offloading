@@ -2,7 +2,7 @@ import math
 import random
 
 from evaluator import evaluate
-from utils import random_assignment, random_tier, normalize_clipping, sort_by_fitness, shuffle
+from utils import random_assignment, normalize_clipping, sort_by_fitness, shuffle
 
 
 def procreate(parent1, parent2):
@@ -24,25 +24,26 @@ def cannibalize(children, cannibalism_rate):
 def mutate(assignment):
     mutated = assignment.copy()
     i = random.randrange(len(mutated))
-    if random.random() < 0.5:
-        j = random.randrange(len(mutated))
-        mutated[i], mutated[j] = mutated[j], mutated[i]
-    else:
-        mutated[i] = random_tier()
+    j = random.randrange(len(mutated))
+    mutated[i], mutated[j] = mutated[j], mutated[i]
     return mutated
 
 
-def run_bwo(data, population_size, max_generations, procreation_rate, cannibalism_rate, mutation_rate):
+def run_bwo(data, population_size, max_generations, procreation_rate, cannibalism_rate, mutation_rate, target_fitness=-math.inf):
     def create_widow(assignment):
         return {"assignment": assignment, "fitness": evaluate(assignment, data)["F"]}
 
     # RandomWidows(N, bounds); Evaluate(P)
-    population = [create_widow(random_assignment(len(data["workloads"]))) for _ in range(population_size)]
+    population = sort_by_fitness = [create_widow(random_assignment(len(data["workloads"]))) for _ in range(population_size)]
+
+    # SortByObjective(P)
+    population = sort_by_fitness(population)
     history = [population[0]["fitness"]]
 
     for _ in range(max_generations):
-        # SortByObjective(P)
-        population = sort_by_fitness(population)
+        if population[0]["fitness"] <= target_fitness:
+            break
+
         # elitism - Copy(Best(P, 2))
         candidates = population[:2]
 

@@ -1,5 +1,5 @@
 import { evaluate } from "../evaluator.js";
-import { randomAssignment, randomTier, normalizeClipping, sortByFitness, shuffle } from "../utils.js";
+import { randomAssignment, normalizeClipping, sortByFitness, shuffle } from "../utils.js";
 
 export function procreate(parent1, parent2) {
   const child1 = [];
@@ -21,26 +21,23 @@ export function cannibalize(children, cannibalismRate) {
 export function mutate(assignment) {
   const mutated = [...assignment];
   const i = Math.floor(Math.random() * mutated.length);
-  if (Math.random() < 0.5) {
-    const j = Math.floor(Math.random() * mutated.length);
-    [mutated[i], mutated[j]] = [mutated[j], mutated[i]];
-  } else {
-    mutated[i] = randomTier();
-  }
+  const j = Math.floor(Math.random() * mutated.length);
+  [mutated[i], mutated[j]] = [mutated[j], mutated[i]];
   return mutated;
 }
 
 
-export function runBWO(data, { populationSize, maxGenerations, procreationRate, cannibalismRate, mutationRate }) {
+export function runBWO(data, { populationSize, maxGenerations, procreationRate, cannibalismRate, mutationRate, targetFitness = -Infinity }) {
   const createWidow = (assignment) => ({ assignment, fitness: evaluate(assignment, data).F });
 
-  // RandomWidows(N, bounds); Evaluate(P)
-  let population = Array.from({ length: populationSize }, () => createWidow(randomAssignment(data.workloads.length)));
+  // RandomWidows(N, bounds); Evaluate(P);
+  let population = Array.from({ length: populationSize }, () => createWidow(randomAssignment(data.workloads.length)))
+
+  //  SortByObjective(P)
+  population = sortByFitness(population);
   const history = [population[0].fitness];
 
-  for (let generation = 0; generation < maxGenerations; generation++) {
-    // SortByObjective(P) 
-    population = sortByFitness(population);
+  for (let generation = 0; generation < maxGenerations && population[0].fitness > targetFitness; generation++) {
     // elitism - Copy(Best(P, 2))
     const candidates = population.slice(0, 2);
 
