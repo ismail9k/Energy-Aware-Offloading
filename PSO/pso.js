@@ -1,5 +1,5 @@
 import { evaluate } from "../evaluator.js";
-import { normalizeClipping } from "../uilts.js";
+import { normalizeClipping } from "../utils.js";
 
 export function updateVelocity(velocity, position, pBest, gBest, options) {
   const { inertia, cognitiveWeight, socialWeight, maxVelocity, random1, random2 } = options;

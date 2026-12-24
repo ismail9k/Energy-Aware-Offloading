@@ -18,7 +18,7 @@ export function sortByFitness(widows) {
   return [...widows].sort((a, b) => a.fitness - b.fitness);
 }
 
-function shuffle(list) {
+export function shuffle(list) {
   const shuffled = [...list];
   for (let i = shuffled.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
