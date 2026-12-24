@@ -14,8 +14,8 @@ from PSO.pso import run_pso
 from BWO.bwo import run_bwo
 
 POPULATION_SIZE = 100
-ITERATIONS = 200
-NUM_SEEDS = 3
+ITERATIONS = 500
+NUM_SEEDS = 10
 
 data = json.loads((FOLDER / "data-experiment.json").read_text())
 num_tasks = len(data["workloads"])
