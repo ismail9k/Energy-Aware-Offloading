@@ -15,13 +15,11 @@ export function updateVelocity(velocity, position, pBest, gBest, options) {
   return newVelocity;
 }
 
-// positions stay decimal; round with normalizeClipping only before evaluate
 export function updatePosition(position, velocity) {
   const newPosition = position.map((p, i) => Math.max(0.5, Math.min(p + velocity[i], 3.5)));
   return newPosition;
 }
 
-// one value per task
 function randomList(numTasks) {
   return Array.from({ length: numTasks }, () => Math.random());
 }
