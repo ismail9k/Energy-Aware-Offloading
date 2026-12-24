@@ -41,7 +41,7 @@ export function runBWO(data, { populationSize, maxGenerations, procreationRate, 
   for (let generation = 0; generation < maxGenerations; generation++) {
     // SortByObjective(P) 
     const population = sortByFitness(randomWidows);
-    // elitism: Copy(Best(P, 2))
+    // elitism - Copy(Best(P, 2))
     const candidates = population.slice(0, 2);
 
     // Shuffle(Top(P, ceil(PP·N)))
@@ -69,8 +69,10 @@ export function runBWO(data, { populationSize, maxGenerations, procreationRate, 
     candidates.push(...population.slice(0, 3));
 
     // RefillIfNeeded(C,N)
-    // TODO
-    
+    while (candidates.length < populationSize) {
+      candidates.push(createWidow(randomAssignment(data.workloads.length)));
+    }
+
     population = sortByFitness(candidates).slice(0, populationSize);
     history.push(population[0].fitness);
   }
