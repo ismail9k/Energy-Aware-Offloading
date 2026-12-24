@@ -9,30 +9,37 @@ import time
 import BWO.bwo
 import GA.ga
 import PSO.pso
+
 from evaluator import cloud_task_count, evaluate, mean_time
 from index import FOLDER, RUNNERS, SIZE, load_data
 
-# each algorithm module looks up `evaluate` by name, so swapping it there lets us watch every score
-AXIOM_MODULES = {"GA": GA.ga, "PSO": PSO.pso, "BWO": BWO.bwo}
 
-# same budget, seeds and stopping rule for every algorithm, as the handbook asks
+# connect algorithm evaluators
+AXIOM_MODULES = {
+    "GA": GA.ga,
+    "PSO": PSO.pso,
+    "BWO": BWO.bwo,
+}
+
+# benchmark defaults
 AXIOM_DEFAULT_BUDGET = 60_000
 AXIOM_DEFAULT_RUNS = 10
 AXIOM_BASE_SEED = 1000
-
-# big enough that only the watcher ends a run
 AXIOM_ENDLESS_GENERATIONS = 10**9
 
-DEFAULT_DATASETS = ["data.json", "data-100.json", "data-experiment.json", "data-1000.json"]
+DEFAULT_DATASETS = [
+    "data.json",
+    "data-100.json",
+    "data-experiment.json",
+    "data-1000.json",
+]
 
 
 class AxiomStop(Exception):
     pass
 
 
-# explicit check of both hard constraints, not just V == 0
 def axiom_is_feasible(assignment, data):
-
     time_ok = mean_time(assignment, data) <= data["maxMeanTime"]
     cloud_ok = cloud_task_count(assignment) <= data["maxCloudTasks"]
 
@@ -51,9 +58,7 @@ class KageWatcher:
         self.history = []
         self.stopped = None
 
-    # same signature as evaluator.evaluate, so the algorithms can't tell the difference
     def __call__(self, assignment, data):
-
         result = evaluate(assignment, data)
         self.evaluations += 1
 
@@ -62,7 +67,6 @@ class KageWatcher:
             self.best_assignment = list(assignment)
             self.last_improvement = self.evaluations
 
-        # one history point per population's worth of evaluations
         if self.evaluations % SIZE == 0:
             self.history.append(self.best_f)
 
@@ -70,40 +74,53 @@ class KageWatcher:
             self.stopped = "budget used"
             raise AxiomStop()
 
-        if self.patience and self.evaluations - self.last_improvement >= self.patience:
+        if (
+            self.patience is not None
+            and self.patience > 0
+            and self.evaluations - self.last_improvement >= self.patience
+        ):
             self.stopped = "stalled"
             raise AxiomStop()
 
         return result
 
 
-def run_once_ryu(name, data, seed, budget, patience):
+def run_once(name, data, seed, budget, patience):
+    if name not in AXIOM_MODULES or name not in RUNNERS:
+        raise ValueError(f"Unknown algorithm: {name}")
 
     module = AXIOM_MODULES[name]
     watcher = KageWatcher(budget, patience)
 
-    # GA and PSO draw from the global `random`, BWO gets the seed passed in
     random.seed(seed)
-
+    original_evaluator = module.evaluate
     module.evaluate = watcher
-    # cpu time of this process only, so sleep and other programs don't count
+
     start = time.process_time()
 
     try:
         RUNNERS[name](data, AXIOM_ENDLESS_GENERATIONS, seed)
+
     except AxiomStop:
         pass
+
     finally:
-        # always put the real evaluator back
-        module.evaluate = evaluate
+        module.evaluate = original_evaluator
 
     cpu_seconds = round(time.process_time() - start, 2)
     best = watcher.best_assignment
 
+    if best is None:
+        raise RuntimeError(
+            f"{name} completed without evaluating any candidates."
+        )
+
+    result = evaluate(best, data)
+
     return {
         "seed": seed,
         "bestAssignment": best,
-        **evaluate(best, data),
+        **result,
         "feasible": axiom_is_feasible(best, data),
         "evaluations": watcher.evaluations,
         "stopped": watcher.stopped,
@@ -112,129 +129,214 @@ def run_once_ryu(name, data, seed, budget, patience):
     }
 
 
-def summarize_komi(runs):
+def summarize(runs):
+    if not runs:
+        raise ValueError("Cannot summarize an empty run list.")
 
-    F_values = [run["F"] for run in runs]
-    f_values = [run["f"] for run in runs]
+    fitness_values = [run["F"] for run in runs]
+    raw_values = [run["f"] for run in runs]
     best_run = min(runs, key=lambda run: run["F"])
 
     return {
         "runs": len(runs),
-        "feasibleRuns": sum(1 for run in runs if run["feasible"]),
-        "meanF": statistics.mean(F_values),
-        "stdF": statistics.stdev(F_values) if len(runs) > 1 else 0.0,
-        "bestF": min(F_values),
-        "worstF": max(F_values),
-        "meanRawF": statistics.mean(f_values),
-        "meanEvaluations": statistics.mean(run["evaluations"] for run in runs),
-        "meanCpuSeconds": statistics.mean(run["cpuSeconds"] for run in runs),
+        "feasibleRuns": sum(
+            run["feasible"] for run in runs
+        ),
+        "meanF": statistics.mean(fitness_values),
+        "stdF": (
+            statistics.stdev(fitness_values)
+            if len(runs) > 1
+            else 0.0
+        ),
+        "bestF": min(fitness_values),
+        "worstF": max(fitness_values),
+        "meanRawF": statistics.mean(raw_values),
+        "meanEvaluations": statistics.mean(
+            run["evaluations"] for run in runs
+        ),
+        "meanCpuSeconds": statistics.mean(
+            run["cpuSeconds"] for run in runs
+        ),
         "bestSeed": best_run["seed"],
         "bestAssignment": best_run["bestAssignment"],
     }
 
 
-def kage_pick_datasets(requested):
-
+def kage_pick_data(requested):
     if requested:
         return requested
 
-    # only the data files that actually exist
-    found = []
-
-    for name in DEFAULT_DATASETS:
-        if (FOLDER / name).exists():
-            found.append(name)
-
-    return found
+    return [
+        name
+        for name in DEFAULT_DATASETS
+        if (FOLDER / name).is_file()
+    ]
 
 
-def auto_run_ryu(dataset_names, runs, budget, patience):
-
-    # the same seeds for every algorithm and dataset
-    seeds = [AXIOM_BASE_SEED + i for i in range(runs)]
+def auto_run(dataset_names, runs, budget, patience):
+    seeds = [
+        AXIOM_BASE_SEED + index
+        for index in range(runs)
+    ]
 
     report = {
-        "settings": {"runs": runs, "budget": budget, "patience": patience, "seeds": seeds},
+        "settings": {
+            "runs": runs,
+            "budget": budget,
+            "patience": patience,
+            "seeds": seeds,
+        },
         "datasets": {},
     }
 
     for dataset in dataset_names:
-
         data = load_data(dataset)
         dataset_report = {}
 
         for name in RUNNERS:
+            print(
+                f"running {dataset} / {name}: {runs} runs ...",
+                flush=True,
+            )
 
-            print(f"running {dataset} / {name}: {runs} runs ...", flush=True)
+            all_runs = [
+                run_once(name, data, seed, budget, patience)
+                for seed in seeds
+            ]
 
-            all_runs = []
-
-            for seed in seeds:
-                all_runs.append(run_once_ryu(name, data, seed, budget, patience))
-
-            dataset_report[name] = {"summary": summarize_komi(all_runs), "runs": all_runs}
+            dataset_report[name] = {
+                "summary": summarize(all_runs),
+                "runs": all_runs,
+            }
 
         report["datasets"][dataset] = dataset_report
 
-        display_dataset_komi(dataset, data, dataset_report)
+        display_dataset(dataset, data, dataset_report)
 
     return report
 
 
-def display_dataset_komi(dataset, data, dataset_report):
+def display_dataset(dataset, data, dataset_report):
+    summaries = {
+        name: entry["summary"]
+        for name, entry in dataset_report.items()
+    }
 
-    summaries = {name: entry["summary"] for name, entry in dataset_report.items()}
-    best_mean = min(summary["meanF"] for summary in summaries.values())
+    if not summaries:
+        print(f"No algorithm results available for {dataset}.")
+        return
 
-    # more than one name means a tie
-    winners = []
+    best_mean = min(
+        summary["meanF"]
+        for summary in summaries.values()
+    )
 
-    for name, summary in summaries.items():
-        if summary["meanF"] == best_mean:
-            winners.append(name)
+    winners = [
+        name
+        for name, summary in summaries.items()
+        if summary["meanF"] == best_mean
+    ]
 
     print()
-    print(f"RYU ANSWERS: {dataset}  (lambda = {data['penalty']})")
-    print(f"  {'algo':<4} {'mean F':>12} {'std':>9} {'best F':>12} {'worst F':>12} {'mean f':>12} {'feasible':>9} {'evals':>8} {'cpu s':>7}")
+    print(
+        f"RYU ANSWERS: {dataset}  "
+        f"(lambda = {data['penalty']})"
+    )
+
+    print(
+        f"  {'algo':<4} {'mean F':>12} {'std':>9} "
+        f"{'best F':>12} {'worst F':>12} {'mean f':>12} "
+        f"{'feasible':>9} {'evals':>8} {'cpu s':>7}"
+    )
 
     for name, summary in summaries.items():
+        feasible = (
+            f"{summary['feasibleRuns']}/{summary['runs']}"
+        )
 
-        feasible = f"{summary['feasibleRuns']}/{summary['runs']}"
-
-        print(f"  {name:<4} {summary['meanF']:>12.2f} {summary['stdF']:>9.2f} {summary['bestF']:>12.2f} "
-              f"{summary['worstF']:>12.2f} {summary['meanRawF']:>12.2f} {feasible:>9} "
-              f"{summary['meanEvaluations']:>8.0f} {summary['meanCpuSeconds']:>7.1f}")
+        print(
+            f"  {name:<4} "
+            f"{summary['meanF']:>12.2f} "
+            f"{summary['stdF']:>9.2f} "
+            f"{summary['bestF']:>12.2f} "
+            f"{summary['worstF']:>12.2f} "
+            f"{summary['meanRawF']:>12.2f} "
+            f"{feasible:>9} "
+            f"{summary['meanEvaluations']:>8.0f} "
+            f"{summary['meanCpuSeconds']:>7.1f}"
+        )
 
     print(f"  best mean : {', '.join(winners)}")
     print(flush=True)
 
 
 def kage_parse_args():
+    parser = argparse.ArgumentParser(
+        description="Compare GA, PSO and BWO over several seeded runs."
+    )
 
-    parser = argparse.ArgumentParser(description="Compare GA, PSO and BWO over several seeded runs.")
-    parser.add_argument("datasets", nargs="*", help="data files in the main folder (default: every one found)")
-    parser.add_argument("--runs", type=int, default=AXIOM_DEFAULT_RUNS, help="seeded runs per algorithm")
-    parser.add_argument("--budget", type=int, default=AXIOM_DEFAULT_BUDGET, help="evaluations per run")
-    parser.add_argument("--patience", type=int, default=None,
-                        help="also stop a run after this many evaluations without improvement")
+    parser.add_argument(
+        "datasets",
+        nargs="*",
+        help="data files in the main folder (default: every one found)",
+    )
+
+    parser.add_argument(
+        "--runs",
+        type=int,
+        default=AXIOM_DEFAULT_RUNS,
+        help="seeded runs per algorithm",
+    )
+
+    parser.add_argument(
+        "--budget",
+        type=int,
+        default=AXIOM_DEFAULT_BUDGET,
+        help="evaluations per run",
+    )
+
+    parser.add_argument(
+        "--patience",
+        type=int,
+        default=None,
+        help="stop after evaluations without improvement",
+    )
 
     args = parser.parse_args()
 
     if args.runs < 1 or args.budget < 1:
-        sys.exit("--runs and --budget must be at least 1")
+        parser.error("--runs and --budget must be at least 1")
+
+    if args.patience is not None and args.patience < 1:
+        parser.error("--patience must be at least 1")
 
     return args
 
 
-if __name__ == "__main__":
-
+def main():
     args = kage_parse_args()
-    datasets = kage_pick_datasets(args.datasets)
+    datasets = kage_pick_data(args.datasets)
 
     if not datasets:
-        sys.exit("no data files found. Run this first: python3 generate_data.py")
+        sys.exit(
+            "no data files found. Run this first: python3 generate_data.py"
+        )
 
-    auto_results = auto_run_ryu(datasets, args.runs, args.budget, args.patience)
+    results = auto_run(
+        datasets,
+        args.runs,
+        args.budget,
+        args.patience,
+    )
 
-    (FOLDER / "results-auto.json").write_text(json.dumps(auto_results, indent=2))
+    output_path = FOLDER / "results-auto.json"
+    output_path.write_text(
+        json.dumps(results, indent=2),
+        encoding="utf-8",
+    )
+
     print("saved results-auto.json")
+
+
+if __name__ == "__main__":
+    main()
