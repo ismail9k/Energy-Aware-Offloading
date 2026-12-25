@@ -1,4 +1,5 @@
 data-*.json
+!data-experiment.json
 results.json
 **/__pycache__/
 .DS_Store

@@ -24,19 +24,17 @@ def update_velocity(velocity, position, p_best, g_best, options):
 
 
 def update_position(position, velocity):
-    new_position = [max(0.5, min(p + v, 3.5)) for p, v in zip(position, velocity)]
-    return new_position
+    return [max(0.5, min(p + v, 3.5)) for p, v in zip(position, velocity)]
 
 
 def random_list(num_tasks):
     return [random.random() for _ in range(num_tasks)]
 
+def score(position, data):
+    return evaluate([normalize_clipping(p) for p in position], data)["F"]
 
 def run_pso(data, swarm_size, max_iterations, inertia, cognitive_weight, social_weight, max_velocity):
     num_tasks = len(data["workloads"])
-
-    def score(position):
-        return evaluate([normalize_clipping(p) for p in position], data)["F"]
 
     swarm = []
     for _ in range(swarm_size):
@@ -45,7 +43,7 @@ def run_pso(data, swarm_size, max_iterations, inertia, cognitive_weight, social_
             "position": position,
             "velocity": [0] * num_tasks,
             "p_best": position,
-            "p_best_score": score(position),
+            "p_best_score": score(position, data),
         })
 
     best_particle = min(swarm, key=lambda particle: particle["p_best_score"])
@@ -65,7 +63,7 @@ def run_pso(data, swarm_size, max_iterations, inertia, cognitive_weight, social_
             })
             particle["position"] = update_position(particle["position"], particle["velocity"])
 
-            new_score = score(particle["position"])
+            new_score = score(particle["position"], data)
             if new_score < particle["p_best_score"]:
                 particle["p_best"] = particle["position"]
                 particle["p_best_score"] = new_score

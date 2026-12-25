@@ -16,21 +16,23 @@ export function updateVelocity(velocity, position, pBest, gBest, options) {
 }
 
 export function updatePosition(position, velocity) {
-  const newPosition = position.map((p, i) => Math.max(0.5, Math.min(p + velocity[i], 3.5)));
-  return newPosition;
+  return position.map((p, i) => Math.max(0.5, Math.min(p + velocity[i], 3.5)));
 }
 
 function randomList(numTasks) {
   return Array.from({ length: numTasks }, () => Math.random());
 }
 
+function score(position, data) {
+  return evaluate(position.map(normalizeClipping), data).F;
+}
+
 export function runPSO(data, { swarmSize, maxIterations, inertia, cognitiveWeight, socialWeight, maxVelocity }) {
   const numTasks = data.workloads.length;
-  const score = (position) => evaluate(position.map(normalizeClipping), data).F;
 
   const swarm = Array.from({ length: swarmSize }, () => {
     const position = randomList(numTasks).map((r) => 0.5 + r * 3);
-    return { position, velocity: Array(numTasks).fill(0), pBest: position, pBestScore: score(position) };
+    return { position, velocity: Array(numTasks).fill(0), pBest: position, pBestScore: score(position, data) };
   });
 
   let { pBest: gBest, pBestScore: gBestScore } = swarm.reduce((a, b) => (b.pBestScore < a.pBestScore ? b : a));
@@ -48,7 +50,7 @@ export function runPSO(data, { swarmSize, maxIterations, inertia, cognitiveWeigh
       });
       particle.position = updatePosition(particle.position, particle.velocity);
 
-      const newScore = score(particle.position);
+      const newScore = score(particle.position, data);
       if (newScore < particle.pBestScore) {
         particle.pBest = particle.position;
         particle.pBestScore = newScore;
