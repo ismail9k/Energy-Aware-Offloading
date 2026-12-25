@@ -1,126 +1,80 @@
-import numpy as np
+import math
+import random
+
 from evaluator import evaluate
+from utils import random_assignment, normalize_clipping, sort_by_fitness, shuffle
 
-def axiom_decode(candidate_matrix):
-    """Convert candidates into integer assignments."""
-    return np.clip(np.floor(candidate_matrix + 0.5), 1, 3).astype(int)
 
-def kage_start_population(problem_dimension, population_size, random_generator):
-    """Generate the starting population."""
-    return random_generator.integers(
-        1, 4, size=(population_size, problem_dimension)
-    )
+def procreate(parent1, parent2):
+    child1 = []
+    child2 = []
+    for i in range(len(parent1)):
+        alpha = random.random()
+        child1.append(normalize_clipping(alpha * parent1[i] + (1 - alpha) * parent2[i]))
+        child2.append(normalize_clipping(alpha * parent2[i] + (1 - alpha) * parent1[i]))
+    return child1, child2
 
-def evaluate_komi(candidate_matrix, data):
-    """Evaluate all candidates."""
-    fitness_values = []
-    for candidate in candidate_matrix:
-        fitness_values.append(evaluate(candidate.tolist(), data)["F"])
-    return np.array(fitness_values)
 
-def run_bwo(
-    data,
-    population_size,
-    max_generations,
-    procreation_rate,
-    cannibalism_rate,
-    mutation_rate,
-    children_per_pair=None,
-    children_fraction=1.0,
-    seed=None,
-):
-    rng = np.random.default_rng(seed)
-    n = len(data["workloads"])
-    # create population
-    X = kage_start_population(n, population_size, rng)
-    F = evaluate_komi(X, data)
-    # calculate population sizes
-    nr = max(int(population_size * procreation_rate), 2)
-    nm = int(population_size * mutation_rate)
-    # calculate survival rate
-    keep_rate = 1.0 - cannibalism_rate
-    # calculate children per pair
-    if children_per_pair is None:
-        n_children = max(round(children_fraction * n), 2)
-    else:
-        n_children = max(children_per_pair, 2)
-    half = max(int(n_children / 2), 1)
-    # save best solution
-    best_idx = np.argmin(F)
-    best_x = X[best_idx].copy()
-    best_f = F[best_idx]
-    history = [float(best_f)]
-    for generation in range(max_generations):
-        # select parents
-        parent_count = min(nr, len(X))
-        parent_idx = np.argsort(F)[:parent_count]
-        parents = X[parent_idx]
-        parent_f = F[parent_idx]
-        # generate offspring
-        survivors = []
-        survivor_f = []
-        for pair_idx in range(int(len(parents) / 2)):
-            first, second = rng.choice(len(parents), 2, replace=False)
-            # select mother
-            mother = min(first, second)
-            alpha = rng.random((half, n))
-            child1 = (
-                alpha * parents[first]
-                + (1.0 - alpha) * parents[second]
-            )
-            child2 = (
-                alpha * parents[second]
-                + (1.0 - alpha) * parents[first]
-            )
-            children = axiom_decode(np.vstack((child1, child2)))
-            child_f = evaluate_komi(children, data)
-            # remove father
-            family = np.vstack((parents[[mother]], children))
-            family_f = np.concatenate(([parent_f[mother]], child_f))
-            # keep best siblings
-            keep_count = max(int(len(family) * keep_rate), 1)
-            best_idx = np.argsort(family_f)[:keep_count]
-            survivors.append(family[best_idx])
-            survivor_f.append(family_f[best_idx])
-        offspring = np.vstack(survivors)
-        offspring_f = np.concatenate(survivor_f)
-        # generate mutants
-        mutants = parents[
-            rng.integers(0, len(parents), nm)
-        ].copy()
-        for j in range(len(mutants)):
-            gene = rng.integers(0, n)
-            # swap or reset gene
-            if n > 1 and rng.random() < 0.5:
-                other = (gene + rng.integers(1, n)) % n
-                temp = mutants[j][gene]
-                mutants[j][gene] = mutants[j][other]
-                mutants[j][other] = temp
-            else:
-                mutants[j][gene] = rng.integers(1, 4)
-        mutant_f = evaluate_komi(mutants, data)
-        # preserve elite
-        X = np.vstack((best_x[None, :], offspring, mutants))
-        F = np.concatenate(([best_f], offspring_f, mutant_f))
-        # refill population
-        missing = population_size - len(X)
-        if missing > 0:
-            refill = kage_start_population(n, missing, rng)
-            X = np.vstack((X, refill))
-            F = np.concatenate((F, evaluate_komi(refill, data)))
-        # select best population
-        best_idx = np.argsort(F)[:population_size]
-        X = X[best_idx]
-        F = F[best_idx]
-        # update best solution
-        if F[0] < best_f:
-            best_x = X[0].copy()
-            best_f = F[0]
-        history.append(float(best_f))
-    # return results
-    best_assignment = best_x.tolist()
-    return {
-        "bestAssignment": best_assignment,
-        **evaluate(best_assignment, data),
-        "history": history,
-    }
+def cannibalize(children, cannibalism_rate):
+    # Best(H, max(1,ceil((1−CR)·|H|)))
+    num_survivors = max(1, math.ceil((1 - cannibalism_rate) * len(children)))
+    return sorted(children, key=lambda child: child["fitness"])[:num_survivors]
+
+
+def mutate(assignment):
+    mutated = assignment.copy()
+    i = random.randrange(len(mutated))
+    j = random.randrange(len(mutated))
+    mutated[i], mutated[j] = mutated[j], mutated[i]
+    return mutated
+
+
+def run_bwo(data, population_size, max_generations, procreation_rate, cannibalism_rate, mutation_rate, target_fitness=-math.inf):
+    def create_widow(assignment):
+        return {"assignment": assignment, "fitness": evaluate(assignment, data)["F"]}
+
+    # RandomWidows(N, bounds); Evaluate(P)
+    population = [create_widow(random_assignment(len(data["workloads"]))) for _ in range(population_size)]
+
+    # SortByObjective(P)
+    population = sort_by_fitness(population)
+    history = [population[0]["fitness"]]
+
+    for _ in range(max_generations):
+        if population[0]["fitness"] <= target_fitness:
+            break
+
+        # elitism - Copy(Best(P, 2))
+        candidates = population[:2]
+
+        # Shuffle(Top(P, ceil(PP·N)))
+        parents = shuffle(population[:math.ceil(procreation_rate * population_size)])
+        children = []
+
+        for i in range(0, len(parents) - 1, 2):
+            # Procreate(a,b)
+            parent1, parent2 = parents[i], parents[i + 1]
+            children.extend(create_widow(child) for child in procreate(parent1["assignment"], parent2["assignment"]))
+            candidates.append(parent1 if parent1["fitness"] <= parent2["fitness"] else parent2)
+
+        # cannibalism
+        candidates.extend(cannibalize(children, cannibalism_rate))
+
+        # mutation
+        num_mutations = math.floor(mutation_rate * len(candidates) + 0.5)
+        for _ in range(num_mutations):
+            widow = random.choice(candidates)
+            candidates.append(create_widow(mutate(widow["assignment"])))
+
+        # Best(P,3);
+        candidates.extend(population[:3])
+
+        # RefillIfNeeded(C,N)
+        while len(candidates) < population_size:
+            candidates.append(create_widow(random_assignment(len(data["workloads"]))))
+
+        population = sort_by_fitness(candidates)[:population_size]
+        history.append(population[0]["fitness"])
+
+    best_assignment = population[0]["assignment"]
+    return {"bestAssignment": best_assignment, **evaluate(best_assignment, data), "history": history}

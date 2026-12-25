@@ -17,9 +17,6 @@ POPULATION_SIZE = 100
 ITERATIONS = 500
 NUM_SEEDS = 10
 
-# BWO makes about one child per task by default, too slow for 300 tasks
-BWO_CHILDREN_PER_PAIR = 4
-
 data = json.loads((FOLDER / "data-experiment.json").read_text())
 num_tasks = len(data["workloads"])
 
@@ -41,7 +38,7 @@ settings = {
 }
 
 
-def run_algorithm(algorithm, parameters, seed):
+def run_algorithm(algorithm, parameters):
     if algorithm == "GA":
         return run_ga(
             data,
@@ -64,9 +61,6 @@ def run_algorithm(algorithm, parameters, seed):
             data,
             population_size=POPULATION_SIZE,
             max_generations=ITERATIONS,
-            children_per_pair=BWO_CHILDREN_PER_PAIR,
-            # BWO uses its own numpy generator, so random.seed alone does not reach it
-            seed=seed,
             **parameters,
         )
 
@@ -77,7 +71,7 @@ def run_experiment(algorithm, parameters, seed):
     random.seed(seed)
 
     start = time.perf_counter()
-    result = run_algorithm(algorithm, parameters, seed)
+    result = run_algorithm(algorithm, parameters)
     runtime = time.perf_counter() - start
 
     row = {

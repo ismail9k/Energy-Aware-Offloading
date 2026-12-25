@@ -4,9 +4,6 @@ import random
 from pathlib import Path
 
 FOLDER = Path(__file__).parent
-
-# recorded seed, so every data file can be rebuilt exactly
-SEED = 42
 DATA_ITEMS = 300
 
 def generate_data(num_tasks, tiers):
@@ -22,7 +19,7 @@ def generate_data(num_tasks, tiers):
     for workload, tier_number in zip(workloads, reference):
         tier = tiers[str(tier_number)]
         total_time += workload / tier["speed"] + tier["communicationDelay"]
-    max_mean_time = total_time / num_tasks * 1.10
+    max_mean_time = total_time / num_tasks * 1.10 
 
     return {
         "workloads": workloads,
@@ -35,18 +32,5 @@ def generate_data(num_tasks, tiers):
 
 if __name__ == "__main__":
     small_data = json.loads((FOLDER / "data.json").read_text())
-
-    # data-experiment.json is the file experiment.py reads
-    outputs = {
-        100: "data-100.json",
-        DATA_ITEMS: "data-experiment.json",
-        1000: "data-1000.json",
-    }
-
-    for num_tasks, file_name in outputs.items():
-        # one seed per size, so each file does not depend on the others
-        seed = SEED + num_tasks
-        random.seed(seed)
-        data = generate_data(num_tasks, small_data["tiers"])
-        data["seed"] = seed
-        (FOLDER / file_name).write_text(json.dumps(data, indent=2))
+    data = generate_data(DATA_ITEMS, small_data["tiers"])
+    (FOLDER / "data-experiment.json").write_text(json.dumps(data, indent=2))
