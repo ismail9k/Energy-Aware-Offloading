@@ -1,0 +1,418 @@
+%% University project report -- ACM sigconf layout (non-ACM, no line numbers).
+%% Build: latexmk -pdf main.tex
+\documentclass[sigconf,nonacm]{acmart}
+
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+
+\settopmatter{printacmref=false,printccs=false,printfolios=true}
+\renewcommand\footnotetextcopyrightpermission[1]{}
+\pagestyle{plain}
+
+\newcommand{\Estar}{f^{\ast}}
+\newcommand{\pos}{\operatorname{pos}}
+\newcommand{\bx}{\mathbf{x}}
+
+\begin{document}
+
+\title[GA, PSO and BWO for Energy-Aware Task Offloading]{GA, PSO and Black Widow Optimization for Energy-Aware Task Offloading (P08): Known Optimum, Unequal Budgets and a Floating-Point Reproducibility Pitfall}
+\subtitle{Optimization Algorithms -- Project Report}
+
+\author{Ahmed Boray}
+\affiliation{\position{Student ID: 2633275031}\institution{MSc AI Engineering}\country{}}
+\author{Abdelrahman Issam Elsayed Ismail}
+\affiliation{\position{Student ID: 2633275072}\institution{MSc AI Engineering}\country{}}
+
+\begin{abstract}
+\textbf{Three optimisation methods.}
+We evaluate a genetic algorithm (GA), particle swarm optimisation (PSO) and Black Widow Optimisation (BWO) for a constrained problem where each of 300 tasks is assigned to one of three possible locations -- a local, edge and/or cloud server -- to minimise an overall energy metric. Both a maximum allowable average response time and a limit on the number of tasks assigned to the cloud are also imposed. All three methods use the same penalty function. We perform two sets of experiments involving 63 different parameterisations (each tested with 10 seeds) to assess these methods. For this problem, the optimal solution has value $\Estar = 3030.1$ and can be found exactly since the optimal solution to a relaxation of the problem (ignoring the time constraint and only enforcing the cloud-task limit) also meets the time constraint. For this problem, the best BWO method obtains a mean deviation of just 0.015\% from $\Estar$ and achieves the optimal solution in 1 out of 10 trials. The best GA and PSO methods obtain deviations of 0.246\% and 3.55\% respectively. Furthermore, none of the PSO trials outperforms a basic heuristic method (which gives a 2.21\% deviation from $\Estar$). As mentioned, these results are well separated (Mann-Whitney test with Holm correction gives $p \le 5.1\times10^{-4}$). However, we note that the number of function evaluations performed by BWO does depend on its parameters. Moreover, the best BWO method makes 40\% more function evaluations than either GA or PSO. A BWO method which makes marginally fewer function evaluations than GA performs as well as the best GA method ($p=0.85$). We also show that, although the same code and seeds were used for both sets of experiments, only 248 of 630 trials produced identical results. We identify that this discrepancy arises due to a switch to compensated summation in the \texttt{sum} function of Python 3.12. Overall conclusions regarding optimal parameter choices and method performance are consistent between the two sets of experiments.
+\end{abstract}
+
+\keywords{task offloading, edge computing, genetic algorithm, particle swarm optimization, black widow optimization, parameter study, reproducibility}
+
+\maketitle
+
+%% ------------------------------------------------------------------
+\section{Introduction}
+\label{sec:intro}
+
+\paragraph{Edge computing}
+Computing resources can be located between end-user equipment and distant `cloud' data centres. Devices may process tasks locally, or forward them to an edge computer and/or to the cloud. Different energy and time costs are incurred for each option. Selecting which option to use for each task in a set constitutes a combinatorial optimisation problem with $3^n$ possible solutions. Meta-heuristics are commonly used to solve such problems.
+
+We compare three approaches -- a genetic algorithm using tournament selection, a particle swarm optimiser with inertia factor working on a discretised continuous representation, and BWO -- for solving one such problem. Three aspects proved important in analysing these approaches:
+
+\begin{itemize}
+  \item \textbf{A computable optimal solution.} For our problem, the global optimal solution can be determined analytically (Section~\ref{sec:optimum}). This allows us to quantify how far each approach is from optimality, as well as assess the ease of solving the problem.
+  \item \textbf{Precise evaluation costs.} Both GA and PSO perform a specified number of function evaluations per experiment. For BWO, the number of evaluations depends on three parameters. We quantify the number of evaluations for all approaches and explain the impacts.
+  \item \textbf{Two separate experiments.} The full experimental grid was executed twice -- on two different computers. For most experiments the two sets of results differ. We explain why, and state which findings are consistent across both.
+\end{itemize}
+
+Overall, we make three contributions. First, we conduct a full factorial analysis of three algorithms for a particular constrained problem of task offloading -- 630 experiments per experiment set. Second, we provide an exact optimal solution for that problem. Third, we expose a reproducibility issue which affects all Python-based experiments where the objective function involves summing real numbers.
+
+%% ------------------------------------------------------------------
+\section{Problem Formulation}
+\label{sec:problem}
+
+\begin{table}[t]
+\caption{Symbols of problem P08.}
+\label{tab:symbols}
+\small
+\begin{tabular}{@{}ll@{}}
+\toprule
+Symbol & Role and definition\\
+\midrule
+$n$ & Number of independent tasks.\\
+$x_i$ & \textbf{Decision variable}: tier of task $i$; 1 local, 2 edge, 3 cloud.\\
+$w_i$ & Computational workload of task $i$.\\
+$\varepsilon_j$ & Variable energy per unit workload for tier $j$.\\
+$\kappa_j$ & Fixed communication energy for tier $j$, with $\kappa_1=0$.\\
+$s_j, c_j$ & Processing speed and communication delay of tier $j$.\\
+$E_i$ & Total energy of task $i$ under its selected tier.\\
+$t_i, \bar t$ & Task response time and mean response time.\\
+$T_{\max}$ & Maximum allowed mean response time.\\
+$K_c$ & Maximum number of cloud-assigned tasks.\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Task energy.} Variable computational energy plus fixed offloading energy:
+\begin{equation}
+  E_i(\bx) = \varepsilon_{x_i} w_i + \kappa_{x_i}. \tag{P08.1}
+\end{equation}
+
+\paragraph{Response time.} Per-task response time and its average over the workload:
+\begin{equation}
+  t_i = \frac{w_i}{s_{x_i}} + c_{x_i}, \qquad \bar t = \frac{1}{n}\sum_{i=1}^{n} t_i. \tag{P08.2}
+\end{equation}
+
+\paragraph{Cloud task count.} The number of tasks placed in the cloud:
+\begin{equation}
+  N_c(\bx) = \sum_{i=1}^{n} \mathbb{I}(x_i = 3). \tag{P08.3}
+\end{equation}
+
+\paragraph{Energy objective.} Minimize the total energy of all tasks:
+\begin{equation}
+  \min_{\bx}\; f(\bx) = \sum_{i=1}^{n} E_i(\bx). \tag{P08.4}
+\end{equation}
+
+\paragraph{Quality constraints.} Meet the time target and the cloud quota:
+\begin{equation}
+  \bar t(\bx) \le T_{\max}, \qquad N_c(\bx) \le K_c. \tag{P08.5}\label{eq:constraints}
+\end{equation}
+
+\paragraph{Violation.} Normalized violation of each limit, with $\pos(z)=\max(0,z)$:
+\begin{equation}
+  V(\bx) = \pos\!\left(\frac{\bar t}{T_{\max}} - 1\right) + \pos\!\left(\frac{N_c}{K_c} - 1\right). \tag{P08.6}
+\end{equation}
+
+\paragraph{Fitness.} GA, PSO and BWO all minimize the same score
+\begin{equation}
+  F(\bx) = f(\bx) + \lambda V(\bx), \qquad \lambda > 0, \tag{P08.7}
+\end{equation}
+
+\paragraph{Common $\lambda$}
+We use the same $\lambda=10^4$ for all algorithms. A solution is feasible when $V(\bx)=0$. As mentioned, we present both the function value $f$ and the violation $V$ -- and also indicate whether solutions are feasible or not. For feasible solutions $F=f$ and infeasible ones are indicated.
+
+\begin{table}[t]
+\caption{Tier parameters and instance summary.}
+\label{tab:tiers}
+\small
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Tier $j$ & $\varepsilon_j$ & $\kappa_j$ & $s_j$ & $c_j$\\
+\midrule
+1 local & 1.0 & 0 & 1 & 0\\
+2 edge  & 0.5 & 3 & 4 & 1\\
+3 cloud & 0.2 & 6 & 10 & 3\\
+\midrule
+\multicolumn{5}{@{}l@{}}{$n=300$, $w_i \sim \mathcal{U}\{1,\dots,30\}$, $\sum_i w_i = 5047$}\\
+\multicolumn{5}{@{}l@{}}{$K_c = 60$, $T_{\max} = 5.2380$, $\lambda = 10^4$}\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Instance}
+There are $n=300$ tasks whose work-loads are chosen uniformly from $\{1,\dots,30\}$. In a reference allocation, the $K_c$ biggest tasks are assigned to the cloud and the rest to the edge. $T_{\max}$ is taken as 1.1 times the average response time of this reference allocation. The reference solution is feasible with $f=3097.1$ and $\bar t=4.762$. We use this as a reference.
+
+\subsection{An exact optimal solution}
+\label{sec:optimum}
+
+Let $E_{ij} = \varepsilon_j w_i + \kappa_j$ be the energy of task $i$ when allocated to tier $j$. Ignoring the time restriction in (P08.5) and considering just the cloud resource limit, an exact solution is obtained using a greedy approach. Each task is allocated to its less expensive non-cloud tier -- $b_i = \min(E_{i1}, E_{i2})$. Transferring task $i$ to the cloud reduces the energy by $\delta_i = b_i - E_{i3}$. The top (at most) $K_c$ such positive reductions determine which tasks are transferred to the cloud. As noted earlier, this provides an optimal solution and also provides a lower bound on the original problem's optimal solution.
+
+For our instance, the optimal solution of the relaxed problem allocates 48 tasks to local processing, 192 to the edge and 60 to the cloud. Here $f=3030.1$ and $\bar t=4.987 < T_{\max}$. Since the time restriction is met, this is also optimal for the original problem and $\Estar = 3030.1$.
+
+As mentioned, at the optimal solution the cloud resource limit is active, but the time restriction is not. Consequently, this instance is significantly easier than might be thought and could be solved instantly by an exact approach. We reveal this so as to provide a bound on what can be learnt from the subsequent experimental work. These experiments assess how close each meta-heuristic comes to a specified optimal solution given a particular computational resource allowance. They provide no information regarding comparison with exact approaches nor regarding instances where the time restriction is active.
+
+%% ------------------------------------------------------------------
+\section{Algorithms}
+\label{sec:algorithms}
+
+All three algorithms are implemented in standard Python (without any special numerical packages) and share both a function-evaluator and random number generator (Python's \texttt{random} module, initialised once per run). For all three algorithms, population size is $N=100$ and maximum number of iterations $G=500$.
+
+\paragraph{Genetic algorithm}
+A vector $\bx$ of integers in $\{1, 2, 3\}$ represents task allocations. Initialisation is random. In each generation, the best solution is copied (elitism of size 1) and $N-1$ new solutions are generated via two `$k$-tournament' selections (with replacement), one-point cross-over and gene-wise mutations (probability $p_m$). Mutated genes are re-sampled from $\{1, 2, 3\}$, resulting in an effective mutation probability of $\tfrac{2}{3}p_m$. We tested $p_m$ in $\{0.5/n, 1/n, 2/n\}$ -- the usual range around $1/n$ -- and $k$ in $\{5, 10, 20\}$. The entire population is evaluated in each generation and again at the final generation -- thus $N(G+1) = 50{,}100$ evaluations per run.
+
+\paragraph{Particle swarm optimisation}
+Particles have continuous co-ordinates $p$ in $[0.5, 3.5]^n$ which are converted to integers by rounding (to nearest integer, 0.5 rounded up) and then restricted to $\{1, 2, 3\}$. Particles initially have zero velocities which are then modified according to an inertia-weight scheme, using new uniform random vectors for each particle and generation. Both velocities and positions are restricted to $[-1, 1]$ and $[0.5, 3.5]$ respectively. Personal and global `best' particles are updated after each particle movement. As above, we tested $w$ in $\{0.1, 0.5, 0.9\}$, $c_1$ in $\{0.5, 1.5, 2.0\}$ and $c_2$ in $\{0.5, 1.5, 2.0\}$. Again, $N + NG = 50{,}100$ evaluations are used.
+
+\paragraph{Black Widow Optimisation}
+As in the original BWO algorithm, we use an integer-based representation. Our approach is detailed in Algorithm~\ref{alg:bwo}. New solutions are generated by taking a random convex combination (per gene) of two parent solutions and then rounding. Rounding a combination of tiers 1 and 3 may result in tier 2 -- hence new solutions not found in either parent. Sexual cannibalism retains the superior of two parent solutions. Sibling cannibalism retains the best $\lceil(1-\mathrm{CR})|H|\rceil$ of a set $H$ of children. Mutation exchanges two genes in a randomly selected solution -- without altering the number of tasks allocated to any tiers. Disregarding the `black widow' analogy, this constitutes an evolutionary algorithm incorporating elitism, arithmetic cross-over and swap mutation as well as random immigrants. As for the genetic algorithm, we tested PP, CR and PM in $\{0.1, 0.5, 0.9\}$.
+
+\begin{algorithm}[t]
+\caption{BWO variant used in this study (minimization)}
+\label{alg:bwo}
+\small
+\begin{algorithmic}[1]
+\State $P \gets N$ random assignments; evaluate; sort ascending by $F$
+\For{$g = 1,\dots,G$}
+  \State $C \gets$ best 2 of $P$ \Comment{elitism}
+  \State $R \gets$ shuffle(best $\lceil \mathrm{PP}\cdot N\rceil$ of $P$); $H\gets\emptyset$
+  \For{each disjoint pair $(a,b)$ in $R$}
+     \State $(u,v) \gets$ blend$(a,b,\alpha\sim\mathcal{U}[0,1]^n)$, rounded; evaluate
+     \State $C \gets C \cup \{\text{better}(a,b)\}$; $H \gets H\cup\{u,v\}$
+  \EndFor
+  \State $C \gets C \cup$ best $\max(1,\lceil(1-\mathrm{CR})|H|\rceil)$ of $H$
+  \State \textbf{repeat} $\mathrm{round}(\mathrm{PM}\cdot|C|)$ times: $C \gets C\cup\{\text{swap}(\text{random}(C))\}$; evaluate
+  \State $C \gets C \cup$ best 3 of $P$; fill $C$ with random assignments up to $N$
+  \State $P \gets$ best $N$ of $C$
+\EndFor
+\State \Return best of $P$
+\end{algorithmic}
+\end{algorithm}
+
+%% ------------------------------------------------------------------
+\section{Experimental Setup}
+\label{sec:setup}
+
+\subsection{Budget}
+As described, BWO assesses its offspring, mutants and random refills and all depend on PP, CR and PM. Overall, between 37,600 and 102,600 function evaluations are made per run (for PP$=0.5$, CR$=0.1$, PM$=0.1$ and PP$=0.9$, CR$=0.1$, PM$=0.9$ respectively). Our optimal combination (all at 0.9) requires 40\% more evaluations than both GA and PSO (Table~\ref{tab:all}). As mentioned, all three algorithms share the same population size ($N = 100$) and number of iterations ($G = 500$) in the experiment. Unlike GA and PSO however, BWO terminates after a pre-defined number of generations (as specified in its pseudo-code). As a result, the number of function evaluations differs between BWO and the other two algorithms. Function evaluations were not counted when configuring the experiment. An appropriate approach would be to terminate all algorithms after the same number of function evaluations -- such as 50,100 -- but we did not do so. As noted, we consider this to be a source of confounding. Since function evaluation cost is key, median wall-clock times in Table~\ref{tab:best} provide a good indication of the relative numbers.
+
+\subsection{Experiment}
+
+\paragraph{Design}
+We considered 9, 27 and 27 different configurations for GA, PSO and BWO respectively -- a total of 63. Each was executed for 10 seeds (0 to 9) resulting in 630 runs. For each run we store $f$, $V$, $F$, whether or not a solution is feasible and wall-clock time.
+
+\paragraph{Two sets}
+The full set of experiments was run twice -- on two separate computers -- using the same code version and problem instance. We refer to these as `campaign B' and `campaign A'. Campaign B has been stored as part of this work and constitutes our main result set. Campaign A was run separately. Differences between the two are analysed in Section~\ref{sec:repro}. Computer information was not logged. Consequently, wall-clock times are only used to compare algorithms within each set.
+
+\paragraph{Analysis}
+For each algorithm, we identify the optimal configuration by taking the average $F$ across the 10 seeds. Pairwise comparisons are then made between optimal configurations using two-tailed Mann-Whitney $U$ tests. Three $p$-values are adjusted using Holm's procedure. The Vargha-Delaney measure of effect size, denoted $\hat A_{12}$ (here $P(X<Y)$ for minimisation problems) is provided. As mentioned, the same seeds were used to determine and test optimal configurations -- favouring each of these choices. This issue is further explored in Section~\ref{sec:threats}.
+
+%% ------------------------------------------------------------------
+\section{Results}
+\label{sec:results}
+
+\begin{table*}[t]
+\caption{Best setting per algorithm, chosen by mean $F$ in campaign B: GA $p_m=2/n$, $k=10$; PSO $w=0.5$, $c_1=2.0$, $c_2=1.5$; BWO PP$=$CR$=$PM$=0.9$. Statistics are over 10 seeds. Gap is $(\bar F-\Estar)/\Estar$ with $\Estar=3030.1$. Time is the median wall-clock seconds per run; it is comparable only within a campaign. The constructive reference has $f=3097.1$ (gap 2.21\%).}
+\label{tab:best}
+\small
+\begin{tabular}{llrrrrrrr}
+\toprule
+Alg. & Camp. & mean $\pm$ sd $F$ & median & best & worst & gap [\%] & feasible & time [s]\\
+\midrule
+GA & B & 3037.5 $\pm$ 1.3 & 3037.3 & 3036.4 & 3040.3 & 0.246 & 10/10 & 6.4 \\
+ & A & 3038.8 $\pm$ 2.6 & 3038.9 & 3035.2 & 3044.2 & 0.286 & 10/10 & 35.5 \\
+\midrule
+PSO & B & 3137.7 $\pm$ 21.2 & 3135.3 & 3110.0 & 3187.2 & 3.552 & 10/10 & 12.9 \\
+ & A & 3143.7 $\pm$ 21.7 & 3141.2 & 3117.6 & 3192.0 & 3.748 & 10/10 & 16.6 \\
+\midrule
+BWO & B & 3030.6 $\pm$ 0.3 & 3030.4 & 3030.1 & 3031.3 & 0.015 & 10/10 & 10.2 \\
+ & A & 3030.4 $\pm$ 0.4 & 3030.4 & 3030.1 & 3031.3 & 0.011 & 10/10 & 19.2 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\subsection{Best settings}
+Table~\ref{tab:best} gives the best settings for the algorithms. Figure~\ref{fig:best} presents gaps from $\Estar$ for these best settings. As mentioned earlier, for campaign B the order is BWO ($3030.6\pm0.3$), GA ($3037.5\pm1.3$) and PSO ($3137.7\pm21.2$). All differences are significant following Holm correction (BWO vs.\ GA: $p = 4.8\times10^{-4}$, BWO vs.\ PSO: $3.2\times10^{-4}$, GA vs.\ PSO: $1.8\times10^{-4}$). For all comparisons, groups are fully separated ($\hat A_{12} = 0$ or $1$). Campaign A follows exactly the same pattern and group separation ($p \le 5.1\times10^{-4}$).
+
+As mentioned, the best BWO setting identifies $\Estar$ in 1 out of 10 and 3 out of 10 runs for campaigns B and A respectively. No other algorithm settings identify $\Estar$ in either campaign. The poorest performing BWO run is 1.2 units (0.04\%) above $\Estar$. The best GA setting remains within 0.34\% (0.47\% in A) of $\Estar$ across all B campaign runs. Compared to the `constructive' benchmark ($f=3097.1$), 89/90 GA runs and 229/256 feasible BWO runs perform better. None of the 119 feasible PSO runs in campaign B (best 3110.0) nor those in campaign A perform better than this benchmark.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/best_configs_gap.pdf}
+\caption{Gap to the optimum, $F-\Estar$, for the best setting of each algorithm. Circles are campaign~B and triangles campaign~A, one marker per seed. Symlog scale, linear below 1. The dashed line marks the constructive reference.}
+\label{fig:best}
+\end{figure}
+
+\subsection{Equal evaluation budgets}
+As noted earlier, 70,100 evaluations were used for BWO -- more than the 50,100 used for GA. Since we only record end-points, we cannot stop BWO at 50,100 evaluations. Instead we consider BWO settings with evaluation budgets less than or equal to that of GA. The best of these has PP$=0.5$, CR$=0.5$ and PM$=0.9$ and uses 48,600 evaluations to give $F=3037.6\pm2.7$. This is not statistically different from the best GA setting ($3037.5\pm1.3$) -- for campaign B we find $p=0.85$ and $\hat A_{12}=0.47$, whilst for A $p=0.27$. Figure~\ref{fig:budget} shows mean gaps versus budget for all 27 BWO settings. Again, the most costly BWO settings achieve the smallest gaps -- but the most costly (102,600 evaluations) has a mean gap of 3.7 which is larger than for the best setting (0.5).
+
+Overall, we conclude that -- given equal evaluation budgets -- our data do not indicate that BWO performs better than GA on this problem. The superiority of BWO indicated in Table~\ref{tab:best} arises at least partly from the extra evaluations. Both algorithms perform better than PSO -- which has the same budget as GA.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/bwo_budget.pdf}
+\caption{Mean gap to $\Estar$ against objective evaluations per run, campaign~B. Each BWO marker is one of 27 settings, with marker shape giving PP. GA and PSO settings all use 50{,}100 evaluations (dotted line).}
+\label{fig:budget}
+\end{figure}
+
+\subsection{Effect of parameters}
+
+\paragraph{GA}
+The mutation rate is key. As the tournament size varies, mean $F$ declines from 3083.4 ($p_m=0.5/n$) to 3052.6 ($1/n$) and 3039.2 ($2/n$). All 90 GA runs were feasible. Tournament size has a much smaller effect -- means of 3055.1, 3059.9 and 3060.2 for $k=5$, 10 and 20 respectively. For $p_m=2/n$ the three sizes differ by less than 4. There is no significant difference between $k=5$ and $k=10$ ($p=0.064$ for B and $p=1.0$ for A) and different winners are chosen for the two cases -- $k=10$ for B and $k=5$ for A. Optimal mutation rates lie towards the top of the tested range and possibly higher rates would perform even better. We did not test such rates.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.75\textwidth]{figures/pso_grid.pdf}
+\caption{PSO parameter grid, campaign~B. Cell text is the median $F-\Estar$ over 10 seeds and the number of feasible runs out of 10. Colour encodes the median gap on a log scale.}
+\label{fig:pso}
+\end{figure*}
+
+\paragraph{PSO}
+PSO will only work for this problem (Figure~\ref{fig:pso}) for small values of inertia ($w$). Only one of 90 runs is feasible when $w=0.9$ and median $F$ is 5164.2. With $w=0.1$ and 0.5, 70 and 48 of 90 runs are feasible respectively. Similarly, a small cognitive parameter ($c_1=0.5$) also leads to just 17 feasible runs. Successful parameter values are those with $w \le 0.5$, $c_1 \ge 1.5$ and $c_2 \ge 1.5$. All six combinations with mean $F<3220$ fall into this region. All but one combination ($w=0.5$, $c_1=2.0$, $c_2=2.0$) give 10/10 feasible runs. Again, there appears to be a problem with the $w=0.9$ runs. For 9 out of 10 seeds the same final $F$ is achieved for $(w,c_2)=(0.9, 2.0)$ and any of $c_1=0.5$, 1.5 and 2.0. This suggests that the swarm never improved upon a solution identified using the common random number sequence -- most probably the initial global best solution. We did not confirm this using information on convergence.
+
+\paragraph{BWO}
+As for GA, both PP and PM have key roles. Clearly, 0.1 performs poorly (means 3157.0 and 3157.2) compared to 0.5 (3051.5 and 3050.7) and 0.9 (3041.8 and 3042.3). However, the main effect of CR is the opposite -- means increase from 3057.0 (CR$=0.1$) to 3120.2 (CR$=0.9$). Concealed within this is a strong interaction. For PP$=$PM$=0.1$ CR$=0.9$ is the poorest choice (mean 3616.2, 1/10 runs feasible) whilst for PP$=$PM$=0.9$ it is best (mean 3030.6, 10/10 runs feasible). All 14 unsuccessful BWO runs arise from the two cases PP$=$PM$=0.1$ and CR$\ge0.5$. For these only 10 parent particles mated and 84 or 88 of the 100 particles in the population were refilled with randomly assigned particles in each generation (see Table~\ref{tab:all}, `budget' column). For these cases, the majority of particles are random and the search relies on a small set of `elite' particles.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.75\textwidth]{figures/bwo_grid.pdf}
+\caption{BWO parameter grid, campaign~B, one panel per procreation rate PP. Rows are the cannibalism rate CR and columns the mutation rate PM. Cell text is the median $F-\Estar$ over 10 seeds and the number of feasible runs out of 10. Colour encodes the median gap on a log scale.}
+\label{fig:bwo-grid}
+\end{figure*}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.75\textwidth]{figures/bwo_evals_grid.pdf}
+\caption{Objective evaluations per run for each BWO setting, same layout as Figure~\ref{fig:bwo-grid}. Blue cells use fewer evaluations than GA and PSO (50{,}100), red cells use more.}
+\label{fig:bwo-evals}
+\end{figure*}
+
+%% ------------------------------------------------------------------
+\section{Reproducibility}
+\label{sec:repro}
+
+As noted above, campaigns A and B employed identical code, problem and seeds, and we anticipated identical results. However, only 21 out of 90 GA runs, 205 out of 270 PSO runs and 22 out of 270 BWO runs gave identical results (248 out of 630 in total). Furthermore, two PSO runs had differing feasibility between campaigns.
+
+\paragraph{Cause}
+Campaign A used CPython 3.12. From this version onwards, the standard \texttt{sum} function handles floating point sums using Neumaier's method. Our evaluation function also uses \texttt{sum} to calculate $f$ and $\bar t$. To confirm that this was responsible for the differences, we re-ran two runs -- a GA ($p_m=0.5/n$, $k=5$, seed$=0$) and a BWO (PP$=$CR$=$PM$=0.1$, seed$=0$) -- using Python 3.12. Using the standard \texttt{sum} function, these produced identical results to campaign A ($F=3068.5$ and $3138.5$). But when \texttt{sum} was replaced by simple left-to-right summation, they produced results identical to campaign B ($F=3068.4999\ldots$ and $3138.9$). Thus campaign B used an earlier Python version. As mentioned, the differences in objective function values are minute (around $10^{-13}$ for the GA case) but do affect comparisons between solutions that are equivalent in precise calculations. This affects which solutions are selected and how ties are broken, and from then on different seeded runs diverge. Both GA and BWO compare and sort fitness values to select solutions in each generation and in over 75\% of runs the runs diverge. Fewer PSO runs diverge. Moreover, whereas for PSO the final $F$ does not depend on comparisons between solutions (because the swarm becomes stuck), for GA and BWO it does.
+
+Divergence mainly functions as a re-initialisation process. As noted above, differences in $F$ between campaigns A and B are not significant for GA ($p=0.43$, Wilcoxon signed-rank test) or BWO ($p=0.39$). For PSO, however, there is a significant (but small) difference ($p=0.0074$; mean difference $+2.5$). Mean parameter settings are highly consistent between campaigns (Spearman's $\rho = 0.983$, $0.999$ and $0.991$ for GA, PSO and BWO respectively). Best PSO and BWO parameter settings were identical for both campaigns. For GA, however, different best settings were obtained -- but the alternative was ranked second in the other campaign and was within 1.4 units. Overall, the ordering of algorithms, their distances from optimal, parameter influences and numbers of infeasible runs (165 in each case) were unaffected. In summary, a given seed will only re-generate a run if the same Python version is also used. To ensure seed-based reproducibility, either the Python version must be recorded or an ordered (or precisely rounded) summation method such as \texttt{math.fsum} used.
+
+\paragraph{Anomalies}
+Three runs in campaign A had unusually long wall-clocks times -- 2585\,s, 3129\,s and 10,772\,s -- compared to medians of 11--18\,s. Most likely, the computer was either put into sleep mode or was heavily busy at the time. As mentioned, these wall-clock durations (8.95\,h for A and 1.83\,h for B) should not be taken as representing algorithm execution costs. Objective function values were unaffected.
+
+%% ------------------------------------------------------------------
+\section{Threats to Validity}
+\label{sec:threats}
+
+\paragraph{Single case}
+All results stem from a single case where the time limit does not restrict optimality (Section~\ref{sec:optimum}). Different orderings may occur for cases where there is a time restriction and/or different problem sizes and/or parameterisations.
+
+\paragraph{Different budgets}
+As mentioned, BWO performed between 37.6k and 102.6k evaluations. Only final results were analysed and so a true comparison of equal budget performance cannot be made.
+
+\paragraph{Optimal selection}
+For each algorithm the optimal parameterisation was chosen and tested using the same ten seeds. Especially when there are multiple near-optimal parameterisations (as for GA), this favours particular parameterisations. As noted earlier, however, the large gaps between algorithms make it unlikely that this affects the ordering. However, the average results for optimal parameterisations are optimistic. Using an additional set of test seeds, and/or a race approach to determine optimal parameterisations, would avoid this issue.
+
+\paragraph{At grid limits}
+Both optimal GA ($2/n$) and BWO (0.9) operate at the extreme of their respective grids. Furthermore, the PSO grid was not modified to take account of the rounded representation (for example, the maximum velocity, $v_{\max} = 1$, was not modified). A different version of PSO could perform quite differently.
+
+\paragraph{Penalty function}
+A single penalty value ($\lambda=10^4$) was used for all approaches. PSO's limited success in meeting constraints for high inertia values may also be influenced by this, as well as by PSO's search process.
+
+\paragraph{Number of seeds}
+Ten seeds per parameterisation is sufficient to recognise the significant impacts identified here but not less significant ones. As mentioned, where many runs produce identical results, a Mann-Whitney test incorporates a correction for ties. For fully separated results (10+10) the $p$-values fall to around $1.6\times10^{-4}$. These should therefore be interpreted as representing `the smallest differences that can be detected by this study' -- rather than indicating exact levels of support.
+
+%% ------------------------------------------------------------------
+\section{Conclusion}
+\label{sec:conclusion}
+
+\paragraph{Three-level task offloading}
+For a 300-task three-level task offloading problem with optimal solution $\Estar=3030.1$, one BWO algorithm outperformed both a GA (0.25\%) and PSO (3.6\%) by coming nearest to optimality (with mean difference 0.015\%, and finding an optimal solution in 1--3 out of 10 executions). For PSO using rounded real-valued variables, no execution outperformed a basic largest-first approach. As well as outperforming other algorithms, two further points are notable. Firstly, BWO required 40\% more function evaluations than GA -- and for equivalent or smaller computational budgets, BWO and GA performed equally well. Secondly, this problem does not have a time limit that affects the optimal solution. As mentioned, optimal parameter settings suggest that GA should use a mutation probability of around $2/n$, PSO use at most 0.5 for its inertial weight and values of at least 1.5 for its cognitive and social coefficients; BWO should use high rates for reproduction and mutation -- and only benefit from introducing cannibalism if both these rates are also high. Two separately initialised experiments using identical code differed in 61\% of experiments due to changes in how Python 3.12 sums floating point numbers. Overall results were unaffected but reproducibility at the experiment level was impacted.
+
+For future work, we recommend that equal computational budgets be used to terminate experiments, problems with time limits that affect optimal solutions be studied, and separate initialisations be used to determine optimal algorithm settings. Convergence information should also be collected.
+
+\paragraph{Data and code}
+Code, problem data (file \path{data-experiment.json}) and original output from the two experiments are available in the associated project.
+
+\paragraph{AI disclosure}
+We used Claude Code (Anthropic) in this project. Claude helped us analyse the problem and guided us on how to solve it; we implemented the algorithms ourselves with its guidance, and it then checked our code and helped us correct errors. It also guided the experiment setup and suggested testing different parameter settings. Finally, Claude carried out the data analysis, including the figures and the exact optimum, and drafted this report. We wrote the code ourselves, reviewed the analysis and the report text, and are accountable for all of them.
+
+\onecolumn
+\appendix
+\section{All Settings}
+\label{app:all}
+
+\begin{table}[h]
+\caption{All 63 settings. Evals is objective evaluations per run, in thousands. For campaign B we report the mean, standard deviation and best of $F$ and the number of feasible runs out of 10. For campaign A we report the mean and feasible count. $^\ast$ marks the best setting per algorithm (by B mean). $\Estar=3030.1$.}
+\label{tab:all}
+\scriptsize
+\begin{tabular}{llrrrrrrr}
+\toprule
+ & & & \multicolumn{4}{c}{Campaign B} & \multicolumn{2}{c}{Campaign A}\\
+\cmidrule(lr){4-7}\cmidrule(lr){8-9}
+Alg. & Setting & Evals [k] & mean & sd & best & feas. & mean & feas.\\
+\midrule
+GA & $p_m{=}0.5/n$, $k{=}5$ & 50.1 & 3078.7 & 7.2 & 3068.5 & 10 & 3078.2 & 10 \\
+GA & $p_m{=}0.5/n$, $k{=}10$ & 50.1 & 3088.0 & 6.8 & 3080.2 & 10 & 3088.6 & 10 \\
+GA & $p_m{=}0.5/n$, $k{=}20$ & 50.1 & 3083.5 & 9.2 & 3067.0 & 10 & 3082.9 & 10 \\
+GA & $p_m{=}1/n$, $k{=}5$ & 50.1 & 3047.6 & 5.5 & 3040.0 & 10 & 3050.9 & 10 \\
+GA & $p_m{=}1/n$, $k{=}10$ & 50.1 & 3054.3 & 4.1 & 3046.6 & 10 & 3054.0 & 10 \\
+GA & $p_m{=}1/n$, $k{=}20$ & 50.1 & 3055.8 & 5.9 & 3048.4 & 10 & 3057.1 & 10 \\
+GA & $p_m{=}2/n$, $k{=}5$ & 50.1 & 3038.9 & 1.7 & 3035.7 & 10 & 3038.2 & 10 \\
+GA & $p_m{=}2/n$, $k{=}10$$^\ast$ & 50.1 & 3037.5 & 1.3 & 3036.4 & 10 & 3038.8 & 10 \\
+GA & $p_m{=}2/n$, $k{=}20$ & 50.1 & 3041.3 & 3.4 & 3037.6 & 10 & 3039.3 & 10 \\
+\midrule
+PSO & $w{=}0.1$, $c_1{=}0.5$, $c_2{=}0.5$ & 50.1 & 3387.3 & 32.6 & 3348.9 & 9 & 3387.7 & 9 \\
+PSO & $w{=}0.1$, $c_1{=}0.5$, $c_2{=}1.5$ & 50.1 & 3400.8 & 181.0 & 3223.0 & 4 & 3400.8 & 4 \\
+PSO & $w{=}0.1$, $c_1{=}0.5$, $c_2{=}2.0$ & 50.1 & 3478.1 & 203.7 & 3247.2 & 1 & 3478.7 & 1 \\
+PSO & $w{=}0.1$, $c_1{=}1.5$, $c_2{=}0.5$ & 50.1 & 3373.9 & 18.1 & 3344.0 & 10 & 3374.2 & 10 \\
+PSO & $w{=}0.1$, $c_1{=}1.5$, $c_2{=}1.5$ & 50.1 & 3304.4 & 71.4 & 3215.1 & 6 & 3303.9 & 6 \\
+PSO & $w{=}0.1$, $c_1{=}1.5$, $c_2{=}2.0$ & 50.1 & 3154.5 & 24.9 & 3124.6 & 10 & 3170.7 & 10 \\
+PSO & $w{=}0.1$, $c_1{=}2.0$, $c_2{=}0.5$ & 50.1 & 3367.7 & 18.5 & 3332.4 & 10 & 3367.0 & 10 \\
+PSO & $w{=}0.1$, $c_1{=}2.0$, $c_2{=}1.5$ & 50.1 & 3204.5 & 38.5 & 3160.8 & 10 & 3207.7 & 10 \\
+PSO & $w{=}0.1$, $c_1{=}2.0$, $c_2{=}2.0$ & 50.1 & 3215.4 & 15.4 & 3184.2 & 10 & 3220.6 & 9 \\
+PSO & $w{=}0.5$, $c_1{=}0.5$, $c_2{=}0.5$ & 50.1 & 3707.7 & 243.2 & 3319.8 & 1 & 3707.7 & 1 \\
+PSO & $w{=}0.5$, $c_1{=}0.5$, $c_2{=}1.5$ & 50.1 & 3711.3 & 307.1 & 3243.9 & 0 & 3711.3 & 0 \\
+PSO & $w{=}0.5$, $c_1{=}0.5$, $c_2{=}2.0$ & 50.1 & 3538.5 & 262.9 & 3207.1 & 1 & 3559.4 & 2 \\
+PSO & $w{=}0.5$, $c_1{=}1.5$, $c_2{=}0.5$ & 50.1 & 3427.7 & 169.8 & 3284.9 & 4 & 3426.7 & 4 \\
+PSO & $w{=}0.5$, $c_1{=}1.5$, $c_2{=}1.5$ & 50.1 & 3291.2 & 163.2 & 3179.9 & 8 & 3287.0 & 8 \\
+PSO & $w{=}0.5$, $c_1{=}1.5$, $c_2{=}2.0$ & 50.1 & 3161.0 & 13.4 & 3146.7 & 10 & 3164.3 & 10 \\
+PSO & $w{=}0.5$, $c_1{=}2.0$, $c_2{=}0.5$ & 50.1 & 3366.6 & 107.0 & 3248.3 & 5 & 3367.3 & 5 \\
+PSO & $w{=}0.5$, $c_1{=}2.0$, $c_2{=}1.5$$^\ast$ & 50.1 & 3137.7 & 21.2 & 3110.0 & 10 & 3143.7 & 10 \\
+PSO & $w{=}0.5$, $c_1{=}2.0$, $c_2{=}2.0$ & 50.1 & 3209.9 & 29.4 & 3174.6 & 9 & 3210.3 & 9 \\
+PSO & $w{=}0.9$, $c_1{=}0.5$, $c_2{=}0.5$ & 50.1 & 3742.7 & 262.3 & 3244.1 & 1 & 3739.7 & 1 \\
+PSO & $w{=}0.9$, $c_1{=}0.5$, $c_2{=}1.5$ & 50.1 & 4982.0 & 353.7 & 4475.9 & 0 & 4975.6 & 0 \\
+PSO & $w{=}0.9$, $c_1{=}0.5$, $c_2{=}2.0$ & 50.1 & 5208.0 & 169.8 & 4940.5 & 0 & 5208.0 & 0 \\
+PSO & $w{=}0.9$, $c_1{=}1.5$, $c_2{=}0.5$ & 50.1 & 3583.2 & 349.1 & 3266.1 & 0 & 3599.0 & 0 \\
+PSO & $w{=}0.9$, $c_1{=}1.5$, $c_2{=}1.5$ & 50.1 & 5355.8 & 270.5 & 5063.0 & 0 & 5355.8 & 0 \\
+PSO & $w{=}0.9$, $c_1{=}1.5$, $c_2{=}2.0$ & 50.1 & 5208.0 & 169.8 & 4940.5 & 0 & 5208.0 & 0 \\
+PSO & $w{=}0.9$, $c_1{=}2.0$, $c_2{=}0.5$ & 50.1 & 5060.5 & 359.6 & 4405.9 & 0 & 5060.5 & 0 \\
+PSO & $w{=}0.9$, $c_1{=}2.0$, $c_2{=}1.5$ & 50.1 & 5573.9 & 343.2 & 5167.1 & 0 & 5573.9 & 0 \\
+PSO & $w{=}0.9$, $c_1{=}2.0$, $c_2{=}2.0$ & 50.1 & 5199.9 & 167.3 & 4940.5 & 0 & 5199.9 & 0 \\
+\midrule
+BWO & PP${=}$0.1, CR${=}$0.1, PM${=}$0.1 & 45.6 & 3129.9 & 9.0 & 3120.2 & 10 & 3129.2 & 10 \\
+BWO & PP${=}$0.1, CR${=}$0.1, PM${=}$0.5 & 45.6 & 3066.5 & 5.2 & 3056.8 & 10 & 3067.4 & 10 \\
+BWO & PP${=}$0.1, CR${=}$0.1, PM${=}$0.9 & 45.6 & 3052.1 & 4.9 & 3042.4 & 10 & 3051.4 & 10 \\
+BWO & PP${=}$0.1, CR${=}$0.5, PM${=}$0.1 & 47.6 & 3253.6 & 99.4 & 3162.7 & 5 & 3255.1 & 5 \\
+BWO & PP${=}$0.1, CR${=}$0.5, PM${=}$0.5 & 47.6 & 3076.8 & 5.3 & 3068.7 & 10 & 3076.5 & 10 \\
+BWO & PP${=}$0.1, CR${=}$0.5, PM${=}$0.9 & 47.6 & 3058.1 & 3.9 & 3050.2 & 10 & 3058.2 & 10 \\
+BWO & PP${=}$0.1, CR${=}$0.9, PM${=}$0.1 & 49.6 & 3616.2 & 227.9 & 3196.9 & 1 & 3598.7 & 1 \\
+BWO & PP${=}$0.1, CR${=}$0.9, PM${=}$0.5 & 49.6 & 3093.1 & 7.8 & 3078.0 & 10 & 3095.4 & 10 \\
+BWO & PP${=}$0.1, CR${=}$0.9, PM${=}$0.9 & 49.6 & 3066.4 & 7.2 & 3051.7 & 10 & 3067.7 & 10 \\
+BWO & PP${=}$0.5, CR${=}$0.1, PM${=}$0.1 & 37.6 & 3066.6 & 7.2 & 3054.2 & 10 & 3067.3 & 10 \\
+BWO & PP${=}$0.5, CR${=}$0.1, PM${=}$0.5 & 43.1 & 3039.4 & 3.9 & 3033.9 & 10 & 3039.9 & 10 \\
+BWO & PP${=}$0.5, CR${=}$0.1, PM${=}$0.9 & 57.6 & 3036.6 & 2.7 & 3033.7 & 10 & 3037.2 & 10 \\
+BWO & PP${=}$0.5, CR${=}$0.5, PM${=}$0.1 & 47.6 & 3070.2 & 8.1 & 3057.6 & 10 & 3070.7 & 10 \\
+BWO & PP${=}$0.5, CR${=}$0.5, PM${=}$0.5 & 47.6 & 3040.2 & 3.8 & 3034.9 & 10 & 3039.2 & 10 \\
+BWO & PP${=}$0.5, CR${=}$0.5, PM${=}$0.9 & 48.6 & 3037.6 & 2.7 & 3033.6 & 10 & 3037.5 & 10 \\
+BWO & PP${=}$0.5, CR${=}$0.9, PM${=}$0.1 & 57.6 & 3103.4 & 11.4 & 3086.5 & 10 & 3103.9 & 10 \\
+BWO & PP${=}$0.5, CR${=}$0.9, PM${=}$0.5 & 57.6 & 3037.1 & 4.5 & 3033.7 & 10 & 3035.8 & 10 \\
+BWO & PP${=}$0.5, CR${=}$0.9, PM${=}$0.9 & 57.6 & 3032.1 & 1.5 & 3030.4 & 10 & 3033.2 & 10 \\
+BWO & PP${=}$0.9, CR${=}$0.1, PM${=}$0.1 & 51.6 & 3051.8 & 7.4 & 3041.8 & 10 & 3049.3 & 10 \\
+BWO & PP${=}$0.9, CR${=}$0.1, PM${=}$0.5 & 77.1 & 3036.3 & 2.3 & 3033.9 & 10 & 3034.9 & 10 \\
+BWO & PP${=}$0.9, CR${=}$0.1, PM${=}$0.9 & 102.6 & 3033.8 & 2.0 & 3030.6 & 10 & 3034.8 & 10 \\
+BWO & PP${=}$0.9, CR${=}$0.5, PM${=}$0.1 & 49.6 & 3051.5 & 4.0 & 3044.6 & 10 & 3056.9 & 10 \\
+BWO & PP${=}$0.9, CR${=}$0.5, PM${=}$0.5 & 68.1 & 3035.5 & 2.1 & 3031.7 & 10 & 3036.0 & 10 \\
+BWO & PP${=}$0.9, CR${=}$0.5, PM${=}$0.9 & 86.6 & 3033.8 & 2.2 & 3031.1 & 10 & 3035.0 & 10 \\
+BWO & PP${=}$0.9, CR${=}$0.9, PM${=}$0.1 & 65.6 & 3071.4 & 5.5 & 3063.9 & 10 & 3073.3 & 10 \\
+BWO & PP${=}$0.9, CR${=}$0.9, PM${=}$0.5 & 65.6 & 3031.4 & 0.8 & 3030.4 & 10 & 3031.5 & 10 \\
+BWO & PP${=}$0.9, CR${=}$0.9, PM${=}$0.9$^\ast$ & 70.1 & 3030.6 & 0.3 & 3030.1 & 10 & 3030.4 & 10 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\end{document}
