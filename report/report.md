@@ -189,7 +189,7 @@ BWO was the best of the three algorithms on this instance. Its mean energy was 3
 
 ## Appendix: all 63 settings
 
-Ten runs per setting, sorted by mean F. The same figures are in `summary.csv`.
+Ten runs per setting, sorted by mean F. The same figures are in `campaign_B_summary.csv`.
 
 ### GA
 
