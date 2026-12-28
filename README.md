@@ -11,7 +11,7 @@ This project uses three optimization algorithms (GA, PSO and Black Widow Optimiz
 
 - `js/`: the JavaScript implementation, which we wrote first.
 - `python/`: the Python implementation, mapped from the JavaScript one and used for the experiments.
-- `report/`: the report (`report/paper/main.pdf`) and the experiment results.
+- `report/`: the report (`report/AO5015_P08_Report_Boray_Ismail.pdf`) and the experiment results.
 
 ## How to run
 
