@@ -11,11 +11,27 @@ This project uses three optimization algorithms (GA, PSO and Black Widow Optimiz
 
 - `js/`: the JavaScript implementation, which we wrote first.
 - `python/`: the Python implementation, mapped from the JavaScript one and used for the experiments.
-- `report/`: the report and the experiment results.
+- `report/`: the report (`report/paper/main.pdf`) and the experiment results.
 
 ## How to run
 
-Run the experiment command from the main folder. No packages to install.
+Run all commands from the main folder. You need Python 3. No packages to install.
+
+### Quick example
+
+> Takes a few seconds.
+
+Uses `data.json` (3 tasks). Runs each algorithm once with one configuration: population 300, 100 iterations.
+
+```bash
+python3 python/index.py
+```
+
+### Full experiment
+
+> Takes about 2 hours.
+
+Uses `data-experiment.json` (300 tasks). Runs 63 configurations (9 GA, 27 PSO, 27 BWO) with 10 seeds each, 630 runs in total: population 100, 500 iterations. 
 
 ```bash
 python3 experiment.py
