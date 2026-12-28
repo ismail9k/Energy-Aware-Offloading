@@ -41,7 +41,7 @@ We ran it on two devices:
 
 | Campaign | Device | Python | Total time | Results |
 |---|---|---|---|---|
-| A | PC with NVIDIA RTX 4050 | 3.12 | about 9 hours | `report/campaign_A_results.log` |
-| B | Apple M5 Pro | 3.9.18 | about 2 hours | `report/campaign_B_results.log` |
+| A | PC with NVIDIA RTX 4050 | 3.12 | about 9 hours | `report/campaign_A/` |
+| B | Apple M5 Pro | 3.9.18 | about 2 hours | `report/campaign_B/` |
 
 The code runs on the CPU only.
